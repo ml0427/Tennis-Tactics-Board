@@ -8,9 +8,9 @@ CSS、SVG、JavaScript 均已內嵌，沒有外部套件；下載後可離線以
 接球責任：出拍時決定接球者、接球點與四人各自的跑位終點；整拍固定，到位即停。球路旁的搭檔仍可就近攔截。
 雙前排的 X 跑位：左前追右後的高吊球，右前追左後；搭檔補對側，下一拍以當下位置分工。
 攔截：stepRally 檢查球與球員的連續接觸；其他球員已在合法伸手範圍內時，仍可直接攔截回擊。
-回位與補位：接球者走向接球點，搭檔守剩餘角度。後方球員出拍時，前方搭檔先防對方前排，球越過其攔截範圍後轉守預估的回球位置。起始陣形只用於開球。
+回位與補位：接球者走向接球點，搭檔預判回擊後的第一個對手，提早防截擊。球越過對方前排後，轉守後排的回球角度。起始陣形只用於開球。
 雙後排救小球後須回後排，不因救球永久變成雙上網。
-底線落點在底線內 0.25 公尺：A y=28.135、B y=4.865；球網 y=16.5，底線 y=4.615 / 28.385。
+左右落點在雙打邊線，後排落點在底線內 0.25 公尺。球網 y=16.5，底線 y=4.615 / 28.385。
 主要入口：NINE_POINTS、predictContact、bestContact、launchShot、replyFan、planRuns、stepRally。
 教學示意模型：為無限對打會調整球速；尚無完整的真實落地反彈、出界、得分與專業物理模型。
 站位以 localStorage 保存，執行中的模擬不保存；重開頁面後由使用者按開始。
@@ -187,11 +187,17 @@ function rememberCustomTeam(team){
 }
 let mode='move',drag=null,activeObject=state.selected,history=[],toastTimer,scheduled=false,lastTap=null;
 const svg=$('court'),playerNodes=new Map(),BODY_RADIUS=.43,TRIANGLE_HALF_WIDTH=1.8,TRIANGLE_DEPTH=3;
-const NINE_POINTS={A:[],B:[]},landingNodes=new Map();
-for(const team of ['A','B'])for(let row=0;row<3;row++)for(let col=0;col<3;col++){const point={x:7.3+col*3.7,y:(team==='A'?[18.5,22.45,28.135]:[14.5,10.55,4.865])[row],row,index:row*3+col,team};NINE_POINTS[team].push(point);}
-const sim={running:false,initialized:false,shot:null,prediction:null,hits:0,clock:0,frame:0,lastFrame:null,carry:0,logs:[],landingWaits:0};
 const RUN_SPEED=3.8,HIT_REACH=.95,REACTION=.12,NET_Y=16.5,CENTER_X=11;
 const DOUBLES_HALF_WIDTH=5.485,BASELINE_DEPTH=11.885,SERVICE_DEPTH=6.4;
+const NINE_POINTS={A:[],B:[]},landingNodes=new Map();
+const landingColumns=[CENTER_X-DOUBLES_HALF_WIDTH,CENTER_X,CENTER_X+DOUBLES_HALF_WIDTH];
+for(const team of TEAMS){
+ const rows=team==='A'?[18.5,22.45,28.135]:[14.5,10.55,4.865];
+ for(let row=0;row<rows.length;row++){
+  for(const [col,x] of landingColumns.entries())NINE_POINTS[team].push({x,y:rows[row],row,index:row*3+col,team});
+ }
+}
+const sim={running:false,initialized:false,shot:null,prediction:null,hits:0,clock:0,frame:0,lastFrame:null,carry:0,logs:[],landingWaits:0};
 const STEP_TIME=1/120;
 const MAX_STRIKE_HEIGHT=2.3;
 function makeSvg(tag,attrs){const el=document.createElementNS(NS,tag);for(const [k,v]of Object.entries(attrs))el.setAttribute(k,v);return el;}
@@ -229,13 +235,12 @@ function predictContact(p,shot){
   const goal=contactStand(p,point,shot),available=Math.max(0,time-elapsed-reaction);if(Math.hypot(goal.x-p.x,goal.y-p.y)<=RUN_SPEED*available+.24)return {playerId:p.id,time,point,goal};}
  return null;
 }
-function crossLobPlan(shot){
+function crossLobPlan(shot,pair){
  if(shot.type!=='lob'||shot.target.row!==2||shot.target.x===CENTER_X)return null;
- const pair=state.players.filter(p=>p.team===shot.toTeam);
  if(pair.some(p=>courtDepth(p)>SERVICE_DEPTH))return null;
 
  // 用對手出拍時的位置分左右。兩人交叉後，這一拍仍由同一人追球。
- const [left,right]=pair.sort((a,b)=>a.x-b.x);
+ const [left,right]=[...pair].sort((a,b)=>a.x-b.x);
  const toRight=shot.target.x>CENTER_X;
  const receiver=toRight?left:right,partner=toRight?right:left;
  return {
@@ -246,32 +251,40 @@ function crossLobPlan(shot){
 function canReturnShot(p,shot){
  return p.team===shot.toTeam&&(!shot.crossLob||p.id===shot.crossLob.receiverId);
 }
-function bestContact(shot,previousId=null){
+function bestContact(shot,pair,previousId=null){
  // Compare both players against the same intended landing point. A player
  // already in volley range may still intercept through the collision check.
- const choices=state.players.filter(p=>canReturnShot(p,shot)).map(p=>{const contact=predictContact(p,shot);return contact?{...contact,distanceToTarget:Math.hypot(p.x-shot.target.x,p.y-shot.target.y)}:null;}).filter(Boolean).sort((a,b)=>a.distanceToTarget-b.distanceToTarget||a.time-b.time);
+ const choices=pair.filter(p=>canReturnShot(p,shot)).map(p=>{const contact=predictContact(p,shot);return contact?{...contact,distanceToTarget:Math.hypot(p.x-shot.target.x,p.y-shot.target.y)}:null;}).filter(Boolean).sort((a,b)=>a.distanceToTarget-b.distanceToTarget||a.time-b.time);
  if(!choices.length)return null;const previous=choices.find(p=>p.playerId===previousId);return previous&&previous.distanceToTarget<=choices[0].distanceToTarget+.35?previous:choices[0];
 }
+function shotIntent(toTeam,forced=null){
+ const index=forced?.index??Math.floor(Math.random()*9),row=NINE_POINTS[toTeam][index].row;
+ const type=forced?.type??(row===2?(Math.random()<.5?'lob':'drive'):row===0?(Math.random()<.5?'drop':'drive'):'drive');
+ return {index,type};
+}
+function strikeHeight(height){return Math.max(.8,Math.min(MAX_STRIKE_HEIGHT,height));}
+function makeShot(hitter,from,{index,type},h0){
+ const toTeam=otherTeam(hitter.team),target=NINE_POINTS[toTeam][index];
+ const length=distance(target,from);
+ const duration=type==='lob'?Math.max(2.6,length/6+1.1):type==='drop'?Math.max(1.5,length/7+.55):Math.max(.65,length/8.5);
+ return {from,target:{...target},fromTeam:hitter.team,toTeam,hitterId:hitter.id,type,elapsed:0,duration,h0,waited:false};
+}
 function launchShot(hitter,forced=null){
- const previous=sim.shot,toTeam=otherTeam(hitter.team),target=NINE_POINTS[toTeam][forced?.index??Math.floor(Math.random()*9)];
- const type=forced?.type??(target.row===2?(Math.random()<.5?'lob':'drive'):target.row===0?(Math.random()<.5?'drop':'drive'):'drive');
- const from={x:state.ball.x,y:state.ball.y},distance=Math.hypot(target.x-from.x,target.y-from.y),h0=previous?Math.max(.8,Math.min(MAX_STRIKE_HEIGHT,sim.height??1.05)):1.05;
- const shot={from,target:{...target},fromTeam:hitter.team,toTeam,hitterId:hitter.id,type,elapsed:0,duration:type==='lob'?Math.max(2.6,distance/6+1.1):type==='drop'?Math.max(1.5,distance/7+.55):Math.max(.65,distance/8.5),h0,waited:false};
- shot.crossLob=crossLobPlan(shot);
+ const previous=sim.shot,toTeam=otherTeam(hitter.team);
+ const intent=forced?shotIntent(toTeam,forced):previous?.nextIntent??shotIntent(toTeam);
+ const h0=previous?strikeHeight(sim.height??1.05):1.05;
+ const shot=makeShot(hitter,pointOf(state.ball),intent,h0);
  const receiving=state.players.filter(p=>p.team===toTeam);
  // 雙後排救小球後，以這一球出手前的深度回防。
- if(type==='drop'&&receiving.every(p=>courtDepth(p)>SERVICE_DEPTH)){
+ if(shot.type==='drop'&&receiving.every(p=>courtDepth(p)>SERVICE_DEPTH)){
   shot.recoverDepth=Object.fromEntries(receiving.map(p=>[p.id,courtDepth(p)]));
  }
- let prediction=bestContact(shot);
- for(let attempt=0;!prediction&&attempt<12;attempt++){shot.duration*=1.25;prediction=bestContact(shot);}
- if(!prediction){
-  prediction=bestContact({...shot,elapsed:shot.duration});
-  shot.duration=prediction.time+REACTION;
- }
+ const prediction=planReception(shot,receiving);
+ // 把下一拍的隨機落點先抽好，供接球搭檔和實際回擊共用。
+ shot.nextIntent=shotIntent(hitter.team);
  sim.shot=shot;sim.prediction=prediction;sim.hits++;sim.height=h0;
  planRuns(shot,hitter,receiving,previous?.recoverDepth?.[hitter.id]);
- sim.logs.push({hitter:hitter.id,team:hitter.team,type,target:target.index,from:{...from},returnOf:previous?.type??null,depth:courtDepth(from),clock:sim.clock});if(sim.logs.length>256)sim.logs.shift();
+ sim.logs.push({hitter:hitter.id,team:hitter.team,type:shot.type,target:shot.target.index,from:{...shot.from},returnOf:previous?.type??null,depth:courtDepth(shot.from),clock:sim.clock});if(sim.logs.length>256)sim.logs.shift();
  if(sim.hits%12===0)save();
 }
 function initializeRally(){
@@ -417,39 +430,83 @@ function passedFrontAt(shot,front){
  }
  return null;
 }
-function planPartnerDefense(shot,partner,hitter,hitterGoal,receiving){
+function defenseAgainstFront(shot,partner,hitter,receiving){
  const {point,time}=shot.reply;
  const [front,back]=[...receiving].sort((a,b)=>courtDepth(a)-courtDepth(b));
  const fromBack=courtDepth(hitter)>SERVICE_DEPTH&&courtDepth(partner)<=SERVICE_DEPTH;
  const hasFront=courtDepth(front)<=SERVICE_DEPTH&&courtDepth(back)-courtDepth(front)>BODY_RADIUS;
- if(!fromBack||!hasFront)return coverOpenLane(point,partner,hitter,hitterGoal,time);
+ if(!fromBack||!hasFront)return null;
  const passTime=passedFrontAt(shot,front);
  const clearsFront=passTime!==null&&passTime+STEP_TIME<time;
- if(!clearsFront&&shot.reply.playerId!==front.id)return coverOpenLane(point,partner,hitter,hitterGoal,time);
-
- // 先在發球線前防截擊。兩段跑線都在出拍時排好，第二段從通過時能到的位置起跑。
+ if(!clearsFront&&shot.reply.playerId!==front.id)return null;
  const guardTime=clearsFront?passTime:time;
  const frontContact=clearsFront?towards(front,shot.goals[front.id],guardTime):point;
+ return {opponentId:front.id,point:frontContact,time:guardTime,clearsFront};
+}
+function coverFrontOpponent(point,partner,hitter,hitterGoal,time){
  const defenseDepth=Math.max(courtDepth(partner),SERVICE_DEPTH-HIT_REACH);
  const defenseY=NET_Y+(partner.team==='A'?defenseDepth:-defenseDepth);
- const firstGoal=coverOpenLane(frontContact,partner,hitter,hitterGoal,guardTime,defenseY);
- if(!clearsFront)return firstGoal;
- shot.frontGuard={playerId:partner.id,opponentId:front.id,goal:firstGoal,until:guardTime};
+ return coverOpenLane(point,partner,hitter,hitterGoal,time,defenseY);
+}
+function planPartnerDefense(shot,partner,hitter,hitterGoal,receiving){
+ const {point,time}=shot.reply;
+ const front=defenseAgainstFront(shot,partner,hitter,receiving);
+ if(!front)return coverOpenLane(point,partner,hitter,hitterGoal,time);
+ // 第二段從球越過前排時能到的位置起跑。
+ const guardTime=front.time;
+ const firstGoal=coverFrontOpponent(front.point,partner,hitter,hitterGoal,guardTime);
+ if(!front.clearsFront)return firstGoal;
+ shot.frontGuard={playerId:partner.id,opponentId:front.opponentId,goal:firstGoal,until:guardTime};
  const partnerReady={...partner,...towards(partner,firstGoal,guardTime)};
  const hitterReady={...hitter,...towards(hitter,hitterGoal,guardTime)};
  return coverOpenLane(point,partnerReady,hitterReady,hitterGoal,time-guardTime);
 }
-function planRuns(shot,hitter,receiving,retreatDepth){
- const incoming=sim.prediction;
+function planReception(shot,receiving){
+ shot.crossLob=crossLobPlan(shot,receiving);
+ let incoming=bestContact(shot,receiving);
+ for(let attempt=0;!incoming&&attempt<12;attempt++){
+  shot.duration*=1.25;
+  incoming=bestContact(shot,receiving);
+ }
+ if(!incoming){
+  incoming=bestContact({...shot,elapsed:shot.duration},receiving);
+  shot.duration=incoming.time+REACTION;
+ }
  const receiver=receiving.find(p=>p.id===incoming.playerId),helper=receiving.find(p=>p!==receiver);
  const cover=shot.crossLob
   ? partnerGoal(helper,shot.crossLob.coverGoal,receiver,incoming.goal)
   : coverOpenLane(shot.from,helper,receiver,incoming.goal,incoming.time);
  shot.goals={[receiver.id]:incoming.goal,[helper.id]:cover};
+ shot.reply=predictFirstReturn(shot,receiving)??incoming;
+ return incoming;
+}
+function planReceivingDefense(shot,incoming,receiving,opponents){
+ // 保留這拍已分配的接球和雙前排高吊分工。
+ const reply=shot.reply;
+ if(shot.crossLob||incoming.playerId!==reply.playerId)return false;
+ const receiver=receiving.find(p=>p.id===reply.playerId),partner=receiving.find(p=>p!==receiver);
+ const moveTime=Math.ceil(reply.time/STEP_TIME-1e-8)*STEP_TIME;
+ const opponentsReady=opponents.map(p=>({...p,...shotPosition(p,shot,0,moveTime)}));
+ const receiverReady={...receiver,...towards(receiver,incoming.goal,moveTime)};
+ const returnShot=makeShot(receiverReady,reply.point,shot.nextIntent,strikeHeight(shotHeight(shot,reply.time)));
+ planReception(returnShot,opponentsReady);
+ const front=defenseAgainstFront(returnShot,partner,receiverReady,opponentsReady);
+ const point=front?.point??returnShot.reply.point;
+ const planned=front
+  ? coverFrontOpponent(point,partner,receiver,incoming.goal,reply.time)
+  : coverOpenLane(point,partner,receiver,incoming.goal,reply.time);
 
- // 找兩條已定跑線中誰先有機會觸球。出球方在對手出手前就開始補位。
- const reply=predictFirstReturn(shot,receiving)??incoming;
- shot.reply=reply;
+ const previous=shot.goals[partner.id];
+ shot.goals[partner.id]=planned;
+ if(predictFirstReturn(shot,receiving)?.playerId!==reply.playerId){
+  shot.goals[partner.id]=previous;
+  return false;
+ }
+ shot.receivingCover={playerId:partner.id,point,frontId:front?.opponentId};
+ return distance(previous,planned)>0;
+}
+function planRuns(shot,hitter,receiving,retreatDepth){
+ const reply=shot.reply;
  const partner=state.players.find(p=>p.team===hitter.team&&p.id!==hitter.id);
  const y=guardY(hitter,reply.point,retreatDepth);
  const fan=replyFan(hitter.team,reply.point,y);
@@ -457,6 +514,11 @@ function planRuns(shot,hitter,receiving,retreatDepth){
  const hitterGoal=coverAtAngle(hitter.team,reply.point,y,fan.left+(fan.right-fan.left)*share);
  shot.goals[hitter.id]=hitterGoal;
  shot.goals[partner.id]=planPartnerDefense(shot,partner,hitter,hitterGoal,receiving);
+ if(planReceivingDefense(shot,sim.prediction,receiving,[hitter,partner])){
+  // 對方前排的跑線更新後，重新算同一拍越過他伸手範圍的時刻。
+  delete shot.frontGuard;
+  shot.goals[partner.id]=planPartnerDefense(shot,partner,hitter,hitterGoal,receiving);
+ }
 }
 function segmentContact(ball0,ball1,p0,p1){
  const x=ball0.x-p0.x,y=ball0.y-p0.y,dx=(ball1.x-ball0.x)-(p1.x-p0.x),dy=(ball1.y-ball0.y)-(p1.y-p0.y),c=x*x+y*y-HIT_REACH*HIT_REACH;if(c<=0)return 0;const a=dx*dx+dy*dy;if(a<1e-12)return null;const b=2*(x*dx+y*dy),disc=b*b-4*a*c;if(disc<0)return null;const t=(-b-Math.sqrt(disc))/(2*a);return t>=0&&t<=1?t:null;
@@ -490,16 +552,16 @@ function predictFirstReturn(shot,pair){
  }
  return null;
 }
+function shotPosition(player,shot,elapsed,dt){
+ const stage=shot.frontGuard;
+ const early=stage?.playerId===player.id?Math.max(0,Math.min(dt,stage.until-elapsed)):0;
+ const ready=early>0?towards(player,stage.goal,early):player;
+ return towards(ready,shot.goals[player.id],dt-early);
+}
 function stepRally(dt){
  const shot=sim.shot;if(!shot)return;sim.clock+=dt;
  const receivers=state.players.filter(p=>canReturnShot(p,shot)),prior=receivers.map(pointOf);
- const stage=shot.frontGuard;
- const frontTime=stage?Math.max(0,Math.min(dt,stage.until-shot.elapsed)):0;
- for(const p of state.players){
-  const early=p.id===stage?.playerId?frontTime:0;
-  if(early>0)Object.assign(p,towards(p,stage.goal,early));
-  if(early<dt)Object.assign(p,towards(p,shot.goals[p.id],dt-early));
- }
+ for(const p of state.players)Object.assign(p,shotPosition(p,shot,shot.elapsed,dt));
  const oldTime=shot.elapsed,newTime=oldTime+dt,ball0=shotPoint(shot,oldTime),ball1=shotPoint(shot,newTime);shot.elapsed=newTime;state.ball=ball1;sim.height=shotHeight(shot,newTime);
  const first=returnInStep(shot,receivers,prior,receivers,oldTime,newTime,ball0,ball1);
  if(first){state.ball={...first.point};sim.height=shotHeight(shot,first.time);launchShot(objectById(first.playerId));}
@@ -526,6 +588,8 @@ function attentionFor(p){
   return shot.reply.point;
  }
  if(p.id===sim.prediction?.playerId||p.id===shot.reply.playerId)return state.ball;
+ const cover=shot.receivingCover;
+ if(p.id===cover?.playerId)return cover.frontId?objectById(cover.frontId):cover.point;
  // 搭檔已經接手身後的來球，前排繼續盯著球路在網前的方向。
  if(courtDepth(p)<=SERVICE_DEPTH||shot.crossLob){
   return {x:state.ball.x,y:p.team==='A'?Math.min(NET_Y,state.ball.y):Math.max(NET_Y,state.ball.y)};
