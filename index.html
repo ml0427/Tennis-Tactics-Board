@@ -1,0 +1,700 @@
+<!doctype html>
+<!--
+Codex 交接：請直接修改這份單檔 HTML，不要重新建立或改寫整個網頁。
+CSS、SVG、JavaScript 均已內嵌，沒有外部套件；下載後可離線以瀏覽器開啟。
+保留：四位球員與球可拖曳、場上雙擊或點選側欄球員可切換焦點、預設 45 度、範圍止於對方底線、對手倒三角遮擋。
+自動模式：每半場九個落點，各隊可分別選起始陣形，可持續對打、暫停與調速。
+球種：後排目標會隨機平擊或高吊，前排目標可出現小球；高吊必須在後場下降後才能回擊。
+接球責任：出拍時決定接球者、接球點與四人各自的跑位終點；整拍固定，到位即停。球路旁的搭檔仍可就近攔截。
+雙前排的 X 跑位：左前追右後的高吊球，右前追左後；搭檔補對側，下一拍以當下位置分工。
+攔截：stepRally 檢查球與球員的連續接觸；其他球員已在合法伸手範圍內時，仍可直接攔截回擊。
+回位與補位：接球者走向接球點，搭檔守剩餘角度。後方球員出拍時，前方搭檔先防對方前排，球越過其攔截範圍後轉守預估的回球位置。起始陣形只用於開球。
+雙後排救小球後須回後排，不因救球永久變成雙上網。
+底線落點在底線內 0.25 公尺：A y=28.135、B y=4.865；球網 y=16.5，底線 y=4.615 / 28.385。
+主要入口：NINE_POINTS、predictContact、bestContact、launchShot、replyFan、planRuns、stepRally。
+教學示意模型：為無限對打會調整球速；尚無完整的真實落地反彈、出界、得分與專業物理模型。
+站位以 localStorage 保存，執行中的模擬不保存；重開頁面後由使用者按開始。
+-->
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#163d51">
+<meta name="description" content="網球雙打教學戰術板。拖曳四位球員與網球，觀察自動朝向、擊球範圍及球員遮擋。">
+<title>網球戰術板｜站位與視野教學</title>
+<style>
+:root{font-family:"Microsoft JhengHei","PingFang TC",system-ui,sans-serif;color:#173b4b;background:#f3f6f7;font-synthesis:none;--blue:#277cce;--coral:#e47d60;--lime:#dbf29a;--muted:#657a83;--line:#e0e7e9}
+*{box-sizing:border-box}body{margin:0}button,input,select{font:inherit}button{cursor:pointer}button:disabled{cursor:default;opacity:.4}button,input,select{accent-color:#236e70}button:focus-visible,input:focus-visible,select:focus-visible,[role=button]:focus-visible{outline:3px solid #e5b03d;outline-offset:4px}button{color:inherit}svg{display:block}button svg{width:19px;height:19px;flex-shrink:0}button{border:0;background:none}h1,h2,p{margin:0}
+.app{max-width:1450px;padding:0 32px;margin:auto}.topbar{display:flex;align-items:center;justify-content:space-between;min-height:94px;gap:20px}.brand{display:flex;align-items:center;gap:14px}.brand-mark{width:43px;height:43px;border-radius:50%;background:#c9e989;border:1px solid #8caf59;position:relative;overflow:hidden;transform:rotate(-27deg)}.brand-mark:before,.brand-mark:after{content:"";position:absolute;width:35px;height:50px;border:2px solid white;border-radius:50%;top:-6px}.brand-mark:before{left:-26px}.brand-mark:after{right:-26px}.brand h1{font-size:24px;letter-spacing:.05em;line-height:1.4}.brand p{font-size:14px;color:var(--muted);margin-top:3px}.top-actions{display:flex;align-items:center;gap:10px}.plain-btn{display:flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border:1px solid #d5dfe2;border-radius:8px;background:white;font-size:14px;min-height:42px}.plain-btn:hover{background:#eaf0f1}.plain-btn.active{background:#e5f2e7;border-color:#90b29a}.workspace{display:grid;grid-template-columns:minmax(0,1fr) 296px;gap:20px;align-items:start}.board-panel{background:white;border:1px solid #d8e1e4;border-radius:14px;overflow:hidden}.board-toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:62px;padding:10px 18px}.mode-switch{padding:4px;display:flex;background:#edf2f3;border-radius:8px;gap:3px}.mode-switch button{display:flex;align-items:center;gap:7px;padding:8px 12px;border-radius:5px;color:#637780;font-size:14px}.mode-switch button[aria-pressed=true]{color:#153f50;background:white;box-shadow:0 1px 4px #193f4a16}.toolbar-right{display:flex;gap:5px}.icon-btn{display:grid;place-items:center;width:36px;height:36px;border-radius:6px;color:#536f7c}.icon-btn:hover{background:#eef3f4}.court-frame{position:relative;overflow:hidden;background:#20465c;isolation:isolate}.court-frame:fullscreen{display:flex;justify-content:center;align-items:center;background:#20465c}.court-frame:fullscreen #court{height:100vh;max-height:none}.court-frame:fullscreen .court-badge{top:24px}.court-frame:fullscreen .fullscreen-exit{display:flex}.fullscreen-exit{display:none;position:absolute;top:20px;right:20px;background:#fff;z-index:4}.court-badge{position:absolute;top:18px;left:18px;z-index:2;display:flex;gap:8px;align-items:center;background:#123447b3;border:1px solid #b5d4de20;border-radius:6px;padding:7px 10px;font-size:13px;color:#e1edf0;pointer-events:none}.court-badge span{width:7px;height:7px;border-radius:50%;background:#c9e989}.court-top-label,.court-bottom-label{position:absolute;right:20px;font-size:12px;color:#b7ccd4;writing-mode:vertical-rl;letter-spacing:.18em;pointer-events:none}.court-top-label{top:70px}.court-bottom-label{bottom:64px}#court{display:block;width:100%;height:calc(100dvh - 226px);min-height:560px;max-height:900px;touch-action:none;user-select:none;-webkit-user-select:none}.court-frame.placing #court{cursor:crosshair}.court-hint{position:absolute;bottom:13px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:13px;color:#d7e4e8;background:#16394bc9;border-radius:5px;padding:7px 13px;pointer-events:none}.board-footer{min-height:49px;padding:12px 18px;display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:13px;color:#667d85}.legend{display:flex;gap:16px;flex-wrap:wrap}.legend span{display:flex;align-items:center;gap:6px}.swatch{width:11px;height:11px;border-radius:2px;background:#b9e991}.swatch.blocked{background:repeating-linear-gradient(135deg,#bc805c 0 2px,#f1c79e 2px 5px)}.swatch.heading{width:15px;height:0;border-top:2px dashed #718b94}.side-panel{background:white;border:1px solid #d8e1e4;border-radius:14px;overflow:hidden}.side-section{padding:20px;border-bottom:1px solid var(--line)}.side-section:last-child{border-bottom:0}.section-title{font-size:15px;font-weight:700;margin-bottom:13px;display:flex;justify-content:space-between;align-items:center}.section-title small{font-size:12px;font-weight:400;color:#778b92}.players{display:grid;grid-template-columns:1fr 1fr;gap:8px}.player-btn{display:flex;align-items:center;gap:9px;background:#f6f8f9;border:1px solid #e6ecee;border-radius:7px;padding:10px;font-size:14px;min-height:45px}.player-btn:hover{border-color:#a8bdc5}.player-btn[aria-pressed=true]{background:#e8f3fa;border-color:#5b9fd1;box-shadow:inset 0 0 0 1px #5b9fd1}.player-btn.coral[aria-pressed=true]{background:#fff0e9;border-color:#dc947c;box-shadow:inset 0 0 0 1px #dc947c}.player-dot{width:22px;height:22px;background:var(--blue);border-radius:50%;color:white;display:grid;place-items:center;font-size:11px;font-weight:700;flex-shrink:0}.coral .player-dot{background:var(--coral)}.selection-label{display:flex;align-items:center;gap:10px;margin-bottom:16px}.selection-label .player-dot{width:32px;height:32px;font-size:14px}.selection-label strong{display:block;font-size:16px}.selection-label small{color:var(--muted);font-size:12px}.status{display:flex;align-items:start;gap:9px;border-radius:7px;background:#edf6ed;color:#416b46;padding:11px 12px;font-size:13px;line-height:1.65;margin-bottom:18px;min-height:63px}.status svg{flex:0 0 17px;width:17px;height:17px;margin-top:2px}.status.warning{color:#9c6034;background:#fff2e5}.status.neutral{color:#64727a;background:#f1f4f5}.range-head{display:flex;justify-content:space-between;align-items:center;font-size:14px;margin:17px 0 8px}.range-head output{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}.range-control{width:100%;height:22px;cursor:pointer;margin:0}.range-limits{font-size:12px;color:#83949a;display:flex;justify-content:space-between;margin-top:1px}.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;margin-top:17px}.switch{width:36px;height:21px;position:relative;display:inline-flex;flex:0 0 36px}.switch input{opacity:0;position:absolute;width:100%;height:100%;margin:0;cursor:pointer;z-index:2}.switch i{position:absolute;inset:0;background:#cbd7db;border-radius:20px;transition:background .15s}.switch i:after{content:"";position:absolute;width:15px;height:15px;left:3px;top:3px;border-radius:50%;background:white;box-shadow:0 1px 3px #18374030;transition:transform .15s}.switch input:checked+i{background:#277c79}.switch input:checked+i:after{transform:translateX(15px)}.switch input:focus-visible+i{outline:3px solid #e5b03d;outline-offset:3px}.presets{display:grid;gap:7px}.preset-btn{width:100%;text-align:left;border:1px solid #e0e8ea;border-radius:7px;padding:10px 12px;font-size:14px;display:flex;align-items:center;justify-content:space-between}.preset-btn:hover{background:#f0f6f4;border-color:#acc5bd}.preset-btn svg{width:38px;height:26px;color:#71908e}.note{font-size:12px;line-height:1.8;color:#798a90;margin-top:13px}.page-footer{font-size:12px;color:#788c94;display:flex;justify-content:space-between;gap:12px;margin:15px 0 22px}.kbd{border:1px solid #d7e0e3;background:white;border-radius:3px;padding:1px 4px;font-size:11px}.player{cursor:grab;outline:none}.player:active{cursor:grabbing}.player:focus-visible .player-ring{stroke:#ffe39c;stroke-width:.13;opacity:1}.player .player-ring{stroke:#dff4aa;stroke-width:.12;fill:none;opacity:0}.player.selected .player-ring{opacity:1}.ball{cursor:grab}.ball:active{cursor:grabbing}.ball:focus-visible .ball-focus{stroke:#fff;stroke-width:.12}.ball-focus{fill:none;stroke:transparent}.help-dialog{max-width:470px;width:calc(100% - 32px);border:0;border-radius:14px;padding:26px;box-shadow:0 24px 100px #0c25304d;color:#173b4b}.help-dialog::backdrop{background:#173b4b66}.dialog-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px}.dialog-head h2{font-size:20px}.help-dialog ol{padding-left:23px;font-size:15px;line-height:1.85}.help-dialog li{padding-left:3px;margin-bottom:10px}.help-dialog p{font-size:13px;line-height:1.8;color:#697d86}.toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);background:#173b4b;color:#fff;border-radius:7px;padding:12px 20px;font-size:14px;box-shadow:0 5px 20px #173b4b30;z-index:10}.toast[hidden]{display:none}
+.opponent-zone{fill:#eff18a;fill-opacity:.06;stroke:#eff18a;stroke-width:.085;stroke-linejoin:round;pointer-events:none}.legend .swatch.opponent{background:#c5bd50;clip-path:polygon(0 0,100% 0,50% 100%)}.side-panel .selection-label{margin-bottom:12px}.player-btn{touch-action:manipulation;user-select:none}
+.simulation-controls{display:grid;grid-template-columns:1fr auto;gap:8px}.play-btn{background:#236e70;color:white;border-radius:7px;min-height:42px;padding:9px 12px;font-size:14px;font-weight:700}.play-btn:hover{background:#18595b}.simulation-controls .plain-btn{padding:9px 10px}.simulation-section .range-head{margin-top:14px}.rally-badge{position:absolute;right:16px;top:18px;z-index:2;display:flex;gap:12px;align-items:center;background:#123447d9;border:1px solid #b5d4de30;border-radius:6px;padding:8px 10px;color:#eef6e6;font-size:13px;pointer-events:none}.rally-badge[hidden]{display:none}.rally-badge b{color:#e4f49b;font-weight:600}.preset-btn[aria-pressed=true]{background:#edf5ed;border-color:#7da58d;box-shadow:inset 0 0 0 1px #7da58d}.landing-dot{fill:#e6f3d7;opacity:.3}.landing-label{fill:#e6f3d7;opacity:.5;font-size:.3px;text-anchor:middle;font-weight:600}.landing-point.is-target .landing-dot{fill:#f6ee8d;opacity:1}.landing-point.is-target .landing-label{fill:#fff3a9;opacity:1}.landing-point.is-target .landing-ring{stroke:#f6ee8d;opacity:.9}.landing-ring{fill:none;stroke-width:.05;stroke-dasharray:.1 .08;opacity:0}.player.is-threat .label-bg{fill:#627e37}.player.is-hitter .label-bg{fill:#9c6839}.preset-section{margin-bottom:0}
+@media(min-width:1600px){.app{max-width:1510px}.workspace{grid-template-columns:minmax(0,1fr) 320px}.side-section{padding:23px}#court{min-height:680px}}
+@media(max-width:1000px){.app{padding:0 18px}.workspace{grid-template-columns:minmax(0,1fr) 268px;gap:14px}.side-section{padding:16px}.topbar{min-height:86px}.court-top-label,.court-bottom-label{display:none}.board-toolbar{padding:10px}.mode-switch button{padding:8px}.board-footer{padding:12px;justify-content:center}.board-footer>span{display:none}.court-badge{left:12px;top:12px}.legend{gap:10px}}
+@media(max-width:700px){.app{padding:0 12px}.topbar{min-height:86px;gap:8px}.brand{gap:9px}.brand-mark{width:35px;height:35px}.brand h1{font-size:20px}.brand p{font-size:12px}.top-actions{gap:4px}.top-actions .plain-btn{padding:9px;border:0;background:transparent}.top-actions .plain-btn span{display:none}.workspace{grid-template-columns:1fr;gap:14px}.board-panel{border-radius:10px}.board-toolbar{min-height:57px;padding:8px}.mode-switch button{font-size:13px}.toolbar-right .icon-btn{width:33px}.court-badge{font-size:11px;padding:6px 8px}#court{height:72dvh;min-height:440px;max-height:700px}.court-hint{font-size:12px}.side-panel{display:grid;grid-template-columns:1fr 1fr;border-radius:10px}.side-section{padding:16px}.side-section:nth-child(1){grid-column:1/-1;border-bottom:1px solid var(--line)}.players{grid-template-columns:repeat(4,1fr)}.player-btn{padding:9px 7px;gap:6px;justify-content:center}.side-section:nth-child(2){border-right:1px solid var(--line);border-bottom:0}.side-section:nth-child(3){border-bottom:0}.selection-label small{font-size:11px}.selection-label strong{font-size:14px}.status{padding:9px;font-size:12px;min-height:70px}.note{font-size:11px}.page-footer{font-size:11px}.page-footer>span:last-child{display:none}.legend{font-size:12px}.section-title{font-size:14px}.section-title small{font-size:11px}.selection-label{gap:8px}.range-head,.switch-row{font-size:13px}.preset-btn{font-size:13px;padding:9px 8px}.preset-btn svg{width:31px}.fullscreen-exit span{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media(max-width:700px){.side-panel .simulation-section,.side-panel .preset-section{grid-column:1/-1}.side-panel .preset-section{border-top:1px solid var(--line)}.preset-section .presets{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.preset-section .preset-btn{justify-content:center;font-size:13px;padding:10px 4px}.preset-section .preset-btn svg{display:none}.rally-badge{right:10px;top:12px;gap:8px;padding:7px 8px;font-size:11px}.simulation-section .switch-row{margin-top:12px}}
+.opening-formations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.opening-formations label{display:grid;gap:6px;min-width:0;font-size:13px;font-weight:600}
+.opening-formations select{width:100%;min-width:0;padding:8px 6px;font-size:14px;color:inherit;background:#fff;border:1px solid #c6d6df;border-radius:6px}
+.opening-formations label:first-child span{color:#1c6094}
+.opening-formations label:last-child span{color:#994a35}
+@media(max-width:700px){.side-panel{grid-template-columns:repeat(2,minmax(0,1fr))}.side-panel .players{grid-template-columns:repeat(2,minmax(0,1fr))}.player-btn>span:last-child{white-space:nowrap}}
+@media(max-width:500px){.side-panel{display:block}.side-panel .side-section:nth-child(n){border-right:0;border-bottom:1px solid var(--line)}.side-panel .side-section:last-child{border-top:0;border-bottom:0}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand"><div class="brand-mark" aria-hidden="true"></div><div><h1>網球戰術板</h1></div></div>
+    <div class="top-actions">
+      <button class="plain-btn" id="helpBtn" aria-label="操作說明"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 0 1 5 .5c0 1.8-2.5 1.9-2.5 4M12 16.5v1"/></svg><span>操作說明</span></button>
+      <button class="plain-btn" id="resetBtn" aria-label="重設球場"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 10a8 8 0 1 1 1.5 7M4 4v6h6"/></svg><span>重設球場</span></button>
+    </div>
+  </header>
+  <main class="workspace">
+    <section class="board-panel" aria-label="互動網球場">
+      <div class="board-toolbar">
+        <div class="mode-switch" role="group" aria-label="操作模式">
+          <button id="moveMode" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m5 3 13 9-6 1.5L9 20z"/></svg>選取／移動</button>
+          <button id="ballMode" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M6 6c6 2 6 10 0 12M18 6c-6 2-6 10 0 12"/></svg>放置網球</button>
+        </div>
+        <div class="toolbar-right">
+          <button class="icon-btn" id="undoBtn" aria-label="復原上一步" title="復原上一步（Ctrl+Z）" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m9 5-5 5 5 5M4 10h10a6 6 0 0 1 6 6v3"/></svg></button>
+          <button class="icon-btn" id="fullscreenBtn" aria-label="球場全螢幕" title="球場全螢幕"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></svg></button>
+        </div>
+      </div>
+      <div class="court-frame" id="courtFrame">
+        <div class="court-badge"><span></span><b id="courtBadge">A1 的擊球範圍</b></div>
+        <div class="rally-badge" id="rallyBadge" hidden><span id="rallyCount">第 1 拍</span><b id="shotType">平擊</b></div>
+        <button class="plain-btn fullscreen-exit" id="exitFullscreen" aria-label="離開全螢幕">關閉全螢幕</button>
+        <div class="court-top-label">B 隊</div><div class="court-bottom-label">A 隊</div>
+        <svg id="court" viewBox="0 0 22 33" preserveAspectRatio="xMidYMid meet" aria-label="雙打球場：可拖曳四位球員和網球">
+          <defs>
+            <pattern id="surface" width=".25" height=".25" patternUnits="userSpaceOnUse"><circle cx=".1" cy=".1" r=".009" fill="#fff" opacity=".11"/></pattern>
+            <pattern id="hatch" width=".3" height=".3" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><path d="M0 0V.3" stroke="#ffc493" stroke-width=".035" opacity=".6"/></pattern>
+            <pattern id="netMesh" width=".19" height=".19" patternUnits="userSpaceOnUse"><path d="M0 0H.19V.19" fill="none" stroke="#e1e9eb" stroke-width=".012" opacity=".6"/></pattern>
+            <clipPath id="boardClip"><rect width="22" height="33"/></clipPath>
+            <mask id="blockedMask" maskUnits="userSpaceOnUse" x="0" y="0" width="22" height="33"><rect width="22" height="33" fill="black"/><path id="fullMaskPath" fill="white"/><path id="visibleMaskPath" fill="black"/></mask>
+            <filter id="objectShadow" x="-80%" y="-80%" width="260%" height="260%"><feDropShadow dx="0" dy=".1" stdDeviation=".1" flood-color="#102b3c" flood-opacity=".4"/></filter>
+          </defs>
+          <rect width="22" height="33" fill="#20465c"/>
+          <rect x="4.1" y="2.1" width="13.8" height="28.8" rx=".15" fill="#24645f"/>
+          <rect x="5.515" y="4.615" width="10.97" height="23.77" fill="#287a6f"/>
+          <rect x="5.515" y="10.1" width="10.97" height="12.8" fill="#287e72"/>
+          <rect x="4.1" y="2.1" width="13.8" height="28.8" fill="url(#surface)"/>
+          <g fill="none" stroke="#f0f5ed" stroke-width=".07" opacity=".95">
+            <rect x="5.515" y="4.615" width="10.97" height="23.77"/>
+            <path d="M6.885 4.615V28.385M15.115 4.615V28.385M6.885 10.1H15.115M6.885 22.9H15.115M11 10.1V22.9M11 4.615V4.94M11 28.06V28.385"/>
+          </g>
+          <g id="landingPoints" pointer-events="none"></g>
+          <g id="overlays" clip-path="url(#boardClip)" pointer-events="none">
+            <path id="fullSector" fill="#d3f39b" opacity=".065"/>
+            <rect width="22" height="33" fill="#e8a16f" opacity=".26" mask="url(#blockedMask)"/>
+            <rect width="22" height="33" fill="url(#hatch)" mask="url(#blockedMask)"/>
+            <path id="visibleSector" fill="#c4ef93" fill-opacity=".31" stroke="#d9f3b2" stroke-width=".035" stroke-opacity=".7"/>
+            <path id="sectorEdge" fill="none" stroke="#d5edb0" stroke-opacity=".58" stroke-width=".035" stroke-dasharray=".16 .14"/>
+            <path id="ballLine" fill="none" stroke="#e3edc1" stroke-width=".045" stroke-dasharray=".18 .16" opacity=".75"/>
+          </g>
+          <g pointer-events="none"><rect x="4.8" y="16.38" width="12.4" height=".29" rx=".03" fill="#163c4a"/><rect x="4.8" y="16.38" width="12.4" height=".29" fill="url(#netMesh)"/><path d="M4.8 16.37H17.2" stroke="#e7eded" stroke-width=".075"/><circle cx="4.8" cy="16.5" r=".12" fill="#b6c6c7"/><circle cx="17.2" cy="16.5" r=".12" fill="#b6c6c7"/></g>
+          <g id="rallyGraphics" pointer-events="none"><path id="shotPath" fill="none" stroke="#e9f6c2" stroke-width=".045" stroke-dasharray=".15 .14" opacity=".55"/><path id="interceptMarker" fill="none" stroke="#f4efa5" stroke-width=".06" opacity=".85"/><ellipse id="ballGroundShadow" rx=".2" ry=".09" fill="#112b38" opacity=".35" visibility="hidden"/></g>
+          <g id="playerLayer"></g>
+          <g id="ball" class="ball" role="button" tabindex="0" aria-label="網球，可拖曳或用方向鍵移動">
+            <title>拖曳網球；方向鍵移動</title><circle class="ball-focus" r=".64"/><circle r=".64" fill="transparent"/>
+            <g id="ballVisual" filter="url(#objectShadow)"><circle r=".24" fill="#dcf36b" stroke="#f4ffc2" stroke-width=".035"/><path d="M-.16-.18Q.12 0-.16.18M.16-.18Q-.12 0 .16.18" fill="none" stroke="#6c9a39" stroke-width=".027"/></g>
+            <text y="-.54" text-anchor="middle" fill="#f2ffd4" font-size=".35" font-weight="600" pointer-events="none">球</text>
+          </g>
+        </svg>
+      </div>
+      <div class="board-footer"><div class="legend"><span><i class="swatch"></i>擊球範圍</span><span><i class="swatch blocked"></i>遮擋</span><span><i class="swatch opponent"></i>對手範圍</span></div></div>
+    </section>
+    <aside class="side-panel" aria-label="教學設定">
+      <section class="side-section simulation-section"><h2 class="section-title">自動對打</h2><div class="simulation-controls"><button class="play-btn" id="playBtn" aria-pressed="false">開始對打</button><button class="plain-btn" id="newRallyBtn">重新開球</button></div><label class="range-head" for="speedInput"><span>速度</span><output id="speedOutput" for="speedInput">1×</output></label><input class="range-control" id="speedInput" type="range" min=".25" max="2" value="1" step=".25"><label class="switch-row" for="gridInput"><span>九個落點</span><span class="switch"><input id="gridInput" type="checkbox" checked><i></i></span></label></section>
+      <section class="side-section"><h2 class="section-title">球員</h2><div class="players" id="playerButtons"></div></section>
+      <section class="side-section">
+        <div class="selection-label" id="selectionLabel"><span class="player-dot">A1</span><div><strong>A1 球員</strong></div></div>
+        <label class="range-head" for="angleInput"><span>展開角度</span><output id="angleOutput" for="angleInput">45°</output></label>
+        <input class="range-control" id="angleInput" type="range" min="30" max="360" value="45" step="5"><div class="range-limits"><span>30°</span><span>360°</span></div>
+        <div class="range-head"><span>範圍距離</span><span>對方底線</span></div>
+        <label class="switch-row" for="occlusionInput"><span>視野遮擋</span><span class="switch"><input id="occlusionInput" type="checkbox" checked><i></i></span></label>
+        <label class="switch-row" for="lineInput"><span>朝向連線</span><span class="switch"><input id="lineInput" type="checkbox" checked><i></i></span></label>
+      </section>
+      <section class="side-section preset-section"><h2 class="section-title">起始站位</h2><div class="opening-formations">
+        <label><span>A 隊</span><select data-opening="A" aria-label="A 隊起始站位"><option value="standard">一前一後</option><option value="bothNet">雙上網</option><option value="bothBack">雙後排</option><option value="custom">自訂</option></select></label>
+        <label><span>B 隊</span><select data-opening="B" aria-label="B 隊起始站位"><option value="standard">一前一後</option><option value="bothNet">雙上網</option><option value="bothBack">雙後排</option><option value="custom">自訂</option></select></label>
+      </div></section>
+    </aside>
+  </main>
+</div>
+<dialog class="help-dialog" id="helpDialog"><div class="dialog-head"><h2>操作說明</h2><button class="icon-btn" id="closeHelp" aria-label="關閉操作說明">✕</button></div><ol><li>A、B 隊各選起始站位，再按「開始對打」。</li><li>對打中改站位設定，下次開球才會套用。</li><li>點側欄的球員名稱，或雙擊場上的球員，即可切換焦點。拖曳會暫停對打。</li></ol></dialog>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+(()=>{
+'use strict';
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg',RAD=Math.PI/180,KEY='tennis-coach-board-v1';
+const presets={
+ standard:{players:[{id:'A1',team:'A',x:8.2,y:26.4},{id:'A2',team:'A',x:13.1,y:19.5},{id:'B1',team:'B',x:8.2,y:13.1},{id:'B2',team:'B',x:13.6,y:6.7}],ball:{x:12.2,y:10.5}},
+ bothNet:{players:[{id:'A1',team:'A',x:8.4,y:19.3},{id:'A2',team:'A',x:13.6,y:19.3},{id:'B1',team:'B',x:8.4,y:13.7},{id:'B2',team:'B',x:13.6,y:13.7}],ball:{x:14.5,y:12.1}},
+ bothBack:{players:[{id:'A1',team:'A',x:8.4,y:26.7},{id:'A2',team:'A',x:13.6,y:26.7},{id:'B1',team:'B',x:8.4,y:6.3},{id:'B2',team:'B',x:13.6,y:6.3}],ball:{x:10.7,y:9.5}}
+};
+const clone=v=>JSON.parse(JSON.stringify(v));
+const TEAMS=['A','B'];
+const pointOf=p=>({x:p.x,y:p.y});
+const validFormation=name=>name==='custom'||Object.hasOwn(presets,name);
+function defaultState(){
+ return {...clone(presets.standard),selected:'A1',angle:45,settingsVersion:2,occlusion:true,line:true,
+  opening:{A:'standard',B:'standard'},customStarts:{},openingBall:null,grid:true,speed:1};
+}
+let state=defaultState();
+try{
+ const stored=JSON.parse(localStorage.getItem(KEY));
+ if(valid(stored)){
+  const {startPreset,reach,...saved}=stored;
+  const oldName=Object.hasOwn(presets,startPreset)?startPreset:'custom';
+  state={...state,...saved,settingsVersion:2,
+   angle:saved.settingsVersion===2&&Number.isFinite(saved.angle)&&saved.angle>=30&&saved.angle<=360?saved.angle:45,
+   grid:typeof saved.grid==='boolean'?saved.grid:true,
+   speed:Number.isFinite(saved.speed)&&saved.speed>=.25&&saved.speed<=2?saved.speed:1,
+   opening:{},customStarts:{},
+   openingBall:finitePoint(saved.openingBall)?pointOf(saved.openingBall)
+    :!saved.opening&&oldName==='custom'?pointOf(saved.ball):null};
+  for(const team of TEAMS){
+   const name=saved.opening?.[team];
+   state.opening[team]=validFormation(name)?name:oldName;
+   const starts=saved.customStarts?.[team];
+   if(state.opening[team]!=='custom'&&!starts)continue;
+   state.customStarts[team]=Object.fromEntries(state.players.filter(p=>p.team===team).map(p=>{
+    const start=starts?.[p.id];
+    return [p.id,pointOf(finitePoint(start)?start:p)];
+   }));
+  }
+  for(const team of TEAMS)placeOpeningTeam(team);
+  state.ball=openingBallPoint();
+ }
+}catch{}
+function valid(s){return s&&Array.isArray(s.players)&&s.players.length===4&&s.players.every((p,i)=>p.id===['A1','A2','B1','B2'][i]&&p.team===(i<2?'A':'B')&&finitePoint(p))&&finitePoint(s.ball)&&s.players.some(p=>p.id===s.selected)&&typeof s.occlusion==='boolean'&&typeof s.line==='boolean';}
+function finitePoint(p){return p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&p.x>=.7&&p.x<=21.3&&p.y>=.7&&p.y<=32.3;}
+function openingBallPoint(){return pointOf(state.openingBall??presets[state.opening.B]?.ball??presets.standard.ball);}
+function placeOpeningTeam(team){
+ const name=state.opening[team];
+ for(const p of state.players.filter(p=>p.team===team)){
+  const point=name==='custom'?state.customStarts[team]?.[p.id]:presets[name]?.players.find(q=>q.id===p.id);
+  if(point)Object.assign(p,pointOf(point));
+ }
+}
+function rememberCustomTeam(team){
+ state.opening[team]='custom';
+ state.customStarts[team]=Object.fromEntries(state.players.filter(p=>p.team===team).map(p=>[p.id,pointOf(p)]));
+}
+let mode='move',drag=null,activeObject=state.selected,history=[],toastTimer,scheduled=false,lastTap=null;
+const svg=$('court'),playerNodes=new Map(),BODY_RADIUS=.43,TRIANGLE_HALF_WIDTH=1.8,TRIANGLE_DEPTH=3;
+const NINE_POINTS={A:[],B:[]},landingNodes=new Map();
+for(const team of ['A','B'])for(let row=0;row<3;row++)for(let col=0;col<3;col++){const point={x:7.3+col*3.7,y:(team==='A'?[18.5,22.45,28.135]:[14.5,10.55,4.865])[row],row,index:row*3+col,team};NINE_POINTS[team].push(point);}
+const sim={running:false,initialized:false,shot:null,prediction:null,hits:0,clock:0,frame:0,lastFrame:null,carry:0,logs:[],landingWaits:0};
+const RUN_SPEED=3.8,HIT_REACH=.95,REACTION=.12,NET_Y=16.5,CENTER_X=11;
+const DOUBLES_HALF_WIDTH=5.485,BASELINE_DEPTH=11.885,SERVICE_DEPTH=6.4;
+const STEP_TIME=1/120;
+const MAX_STRIKE_HEIGHT=2.3;
+function makeSvg(tag,attrs){const el=document.createElementNS(NS,tag);for(const [k,v]of Object.entries(attrs))el.setAttribute(k,v);return el;}
+for(const team of ['A','B'])for(const point of NINE_POINTS[team]){const g=makeSvg('g',{'class':'landing-point',transform:`translate(${point.x} ${point.y})`});g.innerHTML=`<circle class="landing-dot" r=".105"/><circle class="landing-ring" r=".33"/><text class="landing-label" y=".55">${point.index+1}</text>`;$('landingPoints').append(g);landingNodes.set(team+'-'+point.index,g);}
+state.players.forEach(p=>{
+ const g=makeSvg('g',{'class':'player','data-player':p.id,'role':'button','tabindex':'0','aria-label':p.id+' 球員，雙擊切換焦點，可拖曳或用方向鍵移動','aria-pressed':'false'});
+ const color=p.team==='A'?'#398edb':'#ea8b6c';
+ g.innerHTML=`<title>${p.id} 球員：雙擊切換焦點；拖曳移動</title><circle r=".96" fill="transparent"/><path class="opponent-zone" d="M0 0L${-TRIANGLE_HALF_WIDTH} ${-TRIANGLE_DEPTH}L${TRIANGLE_HALF_WIDTH} ${-TRIANGLE_DEPTH}Z" visibility="hidden"/><circle class="player-ring" r=".71"/><g class="body" filter="url(#objectShadow)"><path d="M-.22-.46 0-.76 .22-.46" fill="#f2f6e9"/><ellipse rx=".49" ry=".27" cy=".14" fill="${color}" stroke="#ffffffaa" stroke-width=".035"/><circle r=".26" cy="-.07" fill="#f1d3b1"/><path d="M-.245-.13Q0-.47 .245-.13" fill="#233b4a"/></g><rect class="label-bg" x="-.43" y=".77" width=".86" height=".48" rx=".12" fill="#173a4be6"/><text x="0" y="1.115" fill="#fff" font-size=".32" text-anchor="middle" font-weight="700" pointer-events="none">${p.id}</text>`;
+ $('playerLayer').append(g);playerNodes.set(p.id,g);
+ const btn=document.createElement('button');
+ btn.type='button';
+ btn.className='player-btn'+(p.team==='B'?' coral':'');
+ btn.dataset.select=p.id;
+ btn.setAttribute('aria-pressed','false');
+ btn.setAttribute('aria-label','選取 '+p.id+' 球員');
+ btn.innerHTML=`<span class="player-dot">${p.id}</span><span>${p.id} 球員</span>`;
+ btn.addEventListener('click',()=>select(p.id));
+ $('playerButtons').append(btn);
+});
+function otherTeam(team){return team==='A'?'B':'A';}
+function courtDepth(point){return Math.abs(point.y-NET_Y);}
+function onTeamSide(team,point,margin=.45){return team==='A'?point.y>=NET_Y+margin:point.y<=NET_Y-margin;}
+function teamPosition(team,point){return {x:Math.max(5.85,Math.min(16.15,point.x)),y:team==='A'?Math.max(17.25,Math.min(29.4,point.y)):Math.max(3.6,Math.min(15.75,point.y))};}
+function shotPoint(shot,time){const u=Math.max(0,Math.min(1,time/shot.duration));return {x:shot.from.x+(shot.target.x-shot.from.x)*u,y:shot.from.y+(shot.target.y-shot.from.y)*u};}
+function shotHeight(shot,time){if(time>=shot.duration)return .65;const u=Math.max(0,time/shot.duration),lift=shot.type==='lob'?5.1:shot.type==='drop'?.8:.35;return shot.h0*(1-u)+.65*u+4*lift*u*(1-u);}
+function eligibleContact(team,shot,time,point){if(!onTeamSide(team,point))return false;if(shot.type==='lob'&&(time<shot.duration/2||Math.abs(point.y-NET_Y)<6.1))return false;return shotHeight(shot,time)<=2.45;}
+function contactStand(p,point,shot){const d=Math.hypot(shot.target.x-shot.from.x,shot.target.y-shot.from.y)||1;return teamPosition(p.team,{x:point.x+(shot.target.x-shot.from.x)/d*.55,y:point.y+(shot.target.y-shot.from.y)/d*.55});}
+function predictContact(p,shot){
+ const elapsed=shot.elapsed,reaction=Math.max(0,REACTION-elapsed);
+ if(elapsed>=shot.duration){const point={x:shot.target.x,y:shot.target.y},goal=contactStand(p,point,shot);return {playerId:p.id,time:elapsed+Math.max(0,(Math.hypot(goal.x-p.x,goal.y-p.y)-.24)/RUN_SPEED),point,goal};}
+ const begin=Math.max(elapsed+.008,REACTION);
+ const playerDepth=courtDepth(p);
+ for(let t=begin;t<=shot.duration+.034;t+=.035){const time=Math.min(shot.duration,t),point=shotPoint(shot,time);if(!eligibleContact(p.team,shot,time,point))continue;
+  if(playerDepth>SERVICE_DEPTH&&shot.target.row>0&&courtDepth(point)<Math.min(playerDepth-1.2,courtDepth(shot.target)-.2))continue;
+  const goal=contactStand(p,point,shot),available=Math.max(0,time-elapsed-reaction);if(Math.hypot(goal.x-p.x,goal.y-p.y)<=RUN_SPEED*available+.24)return {playerId:p.id,time,point,goal};}
+ return null;
+}
+function crossLobPlan(shot){
+ if(shot.type!=='lob'||shot.target.row!==2||shot.target.x===CENTER_X)return null;
+ const pair=state.players.filter(p=>p.team===shot.toTeam);
+ if(pair.some(p=>courtDepth(p)>SERVICE_DEPTH))return null;
+
+ // 用對手出拍時的位置分左右。兩人交叉後，這一拍仍由同一人追球。
+ const [left,right]=pair.sort((a,b)=>a.x-b.x);
+ const toRight=shot.target.x>CENTER_X;
+ const receiver=toRight?left:right,partner=toRight?right:left;
+ return {
+  receiverId:receiver.id,
+  coverGoal:{x:toRight?Math.min(receiver.x,9.6):Math.max(receiver.x,12.4),y:partner.y}
+ };
+}
+function canReturnShot(p,shot){
+ return p.team===shot.toTeam&&(!shot.crossLob||p.id===shot.crossLob.receiverId);
+}
+function bestContact(shot,previousId=null){
+ // Compare both players against the same intended landing point. A player
+ // already in volley range may still intercept through the collision check.
+ const choices=state.players.filter(p=>canReturnShot(p,shot)).map(p=>{const contact=predictContact(p,shot);return contact?{...contact,distanceToTarget:Math.hypot(p.x-shot.target.x,p.y-shot.target.y)}:null;}).filter(Boolean).sort((a,b)=>a.distanceToTarget-b.distanceToTarget||a.time-b.time);
+ if(!choices.length)return null;const previous=choices.find(p=>p.playerId===previousId);return previous&&previous.distanceToTarget<=choices[0].distanceToTarget+.35?previous:choices[0];
+}
+function launchShot(hitter,forced=null){
+ const previous=sim.shot,toTeam=otherTeam(hitter.team),target=NINE_POINTS[toTeam][forced?.index??Math.floor(Math.random()*9)];
+ const type=forced?.type??(target.row===2?(Math.random()<.5?'lob':'drive'):target.row===0?(Math.random()<.5?'drop':'drive'):'drive');
+ const from={x:state.ball.x,y:state.ball.y},distance=Math.hypot(target.x-from.x,target.y-from.y),h0=previous?Math.max(.8,Math.min(MAX_STRIKE_HEIGHT,sim.height??1.05)):1.05;
+ const shot={from,target:{...target},fromTeam:hitter.team,toTeam,hitterId:hitter.id,type,elapsed:0,duration:type==='lob'?Math.max(2.6,distance/6+1.1):type==='drop'?Math.max(1.5,distance/7+.55):Math.max(.65,distance/8.5),h0,waited:false};
+ shot.crossLob=crossLobPlan(shot);
+ const receiving=state.players.filter(p=>p.team===toTeam);
+ // 雙後排救小球後，以這一球出手前的深度回防。
+ if(type==='drop'&&receiving.every(p=>courtDepth(p)>SERVICE_DEPTH)){
+  shot.recoverDepth=Object.fromEntries(receiving.map(p=>[p.id,courtDepth(p)]));
+ }
+ let prediction=bestContact(shot);
+ for(let attempt=0;!prediction&&attempt<12;attempt++){shot.duration*=1.25;prediction=bestContact(shot);}
+ if(!prediction){
+  prediction=bestContact({...shot,elapsed:shot.duration});
+  shot.duration=prediction.time+REACTION;
+ }
+ sim.shot=shot;sim.prediction=prediction;sim.hits++;sim.height=h0;
+ planRuns(shot,hitter,receiving,previous?.recoverDepth?.[hitter.id]);
+ sim.logs.push({hitter:hitter.id,team:hitter.team,type,target:target.index,from:{...from},returnOf:previous?.type??null,depth:courtDepth(from),clock:sim.clock});if(sim.logs.length>256)sim.logs.shift();
+ if(sim.hits%12===0)save();
+}
+function initializeRally(){
+ sim.clock=0;sim.carry=0;sim.hits=0;sim.logs=[];sim.landingWaits=0;sim.shot=null;sim.prediction=null;
+ for(const team of TEAMS)placeOpeningTeam(team);
+ state.ball=openingBallPoint();
+ for(const p of state.players)Object.assign(p,teamPosition(p.team,p));
+ const hitter=[...state.players].sort((a,b)=>Math.hypot(a.x-state.ball.x,a.y-state.ball.y)-Math.hypot(b.x-state.ball.x,b.y-state.ball.y))[0];
+ state.ball={x:hitter.x,y:hitter.y+(hitter.team==='A'?-.45:.45)};sim.initialized=true;launchShot(hitter);
+}
+function syncRallyControls(){
+ $('playBtn').textContent=sim.running?'暫停':sim.initialized?'繼續對打':'開始對打';$('playBtn').setAttribute('aria-pressed',sim.running);$('speedInput').value=state.speed;$('speedOutput').textContent=state.speed+'×';$('gridInput').checked=state.grid;
+ $('rallyBadge').hidden=!sim.shot;if(sim.shot){$('rallyCount').textContent='第 '+sim.hits+' 拍';$('shotType').textContent=sim.shot.type==='lob'?'高吊球':sim.shot.type==='drop'?'小球':'平擊';}
+}
+function pauseSimulation(discard=false){
+ sim.running=false;if(sim.frame)cancelAnimationFrame(sim.frame);sim.frame=0;sim.lastFrame=null;
+ if(discard){sim.initialized=false;sim.shot=null;sim.prediction=null;sim.hits=0;sim.height=0;sim.logs=[];}
+ syncRallyControls();
+}
+function startSimulation(){
+ if(sim.running)return;if(!sim.initialized){checkpoint();initializeRally();}setMode('move');sim.running=true;sim.lastFrame=null;syncRallyControls();render();sim.frame=requestAnimationFrame(rallyFrame);
+}
+function manualEdit(){pauseSimulation(true);}
+function rememberPlacement(id){
+ if(id==='ball')state.openingBall=pointOf(state.ball);
+ else rememberCustomTeam(objectById(id).team);
+}
+function replyFan(team,contact,y){
+ // 前排也有機會封較短的球路；後排以雙打底線的兩端為基準。
+ const nearRow=NINE_POINTS[team].find(p=>p.row<2&&courtDepth(p)>=courtDepth({y}));
+ const targetY=nearRow?.y??NET_Y+(team==='A'?BASELINE_DEPTH:-BASELINE_DEPTH);
+ const run=Math.abs(targetY-contact.y);
+ const left=Math.atan2(CENTER_X-DOUBLES_HALF_WIDTH-contact.x,run);
+ const right=Math.atan2(CENTER_X+DOUBLES_HALF_WIDTH-contact.x,run);
+ return {left,right};
+}
+function guardY(player,contact,depth=courtDepth(player)){
+ // 以此刻的前後位置分工。對面靠網出手時，前排留更多反應空間。
+ if(depth<SERVICE_DEPTH){
+  const pressure=1-Math.min(1,courtDepth(contact)/BASELINE_DEPTH);
+  depth=1.25+(4-1.25)*pressure;
+ }
+ return NET_Y+(player.team==='A'?depth:-depth);
+}
+function coverAtAngle(team,contact,y,angle){
+ return teamPosition(team,{x:contact.x+Math.abs(y-contact.y)*Math.tan(angle),y});
+}
+function reachAngles(contact,position){
+ const run=Math.abs(position.y-contact.y),offset=position.x-contact.x;
+ return {left:Math.atan2(offset-HIT_REACH,run),right:Math.atan2(offset+HIT_REACH,run)};
+}
+function largestOpenAngle(fan,first,second){
+ let edge=fan.left,gap=0;
+ for(const span of [first,second].sort((a,b)=>a.left-b.left)){
+  gap=Math.max(gap,Math.min(fan.right,span.left)-edge);
+  edge=Math.max(edge,Math.min(fan.right,span.right));
+ }
+ return Math.max(gap,fan.right-edge);
+}
+function coverOpenLane(contact,partner,leader,leadGoal,seconds,y=guardY(partner,contact)){
+ const fan=replyFan(partner.team,contact,y);
+ const leaderAtBall=towards(leader,leadGoal,seconds);
+ const occupied=reachAngles(contact,leaderAtBall);
+ const leftOpen=Math.min(occupied.left,fan.right);
+ const rightOpen=Math.max(occupied.right,fan.left);
+ const possible=[teamPosition(partner.team,{x:partner.x,y})];
+ if(leftOpen>fan.left)possible.push(coverAtAngle(partner.team,contact,y,(fan.left+leftOpen)/2));
+ if(rightOpen<fan.right)possible.push(coverAtAngle(partner.team,contact,y,(rightOpen+fan.right)/2));
+
+ // 兩人合起來留下的最大空角愈小愈好。僅差半個身位時，保留較短的跑線。
+ const tolerance=Math.atan2(BODY_RADIUS,Math.abs(y-contact.y));
+ const routes=possible.map(goal=>{
+  const safeGoal=partnerGoal(partner,goal,leader,leadGoal);
+  const arrival=towards(partner,safeGoal,seconds);
+  return {goal:safeGoal,gap:largestOpenAngle(fan,occupied,reachAngles(contact,arrival))};
+ });
+ const minGap=Math.min(...routes.map(route=>route.gap));
+ return routes.filter(route=>route.gap<=minGap+tolerance)
+  .sort((a,b)=>distance(partner,a.goal)-distance(partner,b.goal))[0].goal;
+}
+function towards(p,goal,seconds){
+ const dx=goal.x-p.x,dy=goal.y-p.y,d=Math.hypot(dx,dy);
+ const fraction=d===0?0:Math.min(1,RUN_SPEED*seconds/d);
+ return {x:p.x+dx*fraction,y:p.y+dy*fraction};
+}
+const PAIR_SPACE=2.4;
+function distance(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+function runClearance(a,endA,b,endB){
+ // 兩人各自直跑、到位就停。把路程分在先到和後到的時刻，求整段最近距離。
+ const stopA=distance(a,endA)/RUN_SPEED,stopB=distance(b,endB)/RUN_SPEED;
+ let x=a.x-b.x,y=a.y-b.y,closest=Math.hypot(x,y);
+ for(const t of [Math.min(stopA,stopB),Math.max(stopA,stopB)]){
+  const pa=towards(a,endA,t),pb=towards(b,endB,t);
+  const nextX=pa.x-pb.x,nextY=pa.y-pb.y,dx=nextX-x,dy=nextY-y;
+  const length=dx*dx+dy*dy;
+  const u=length?Math.max(0,Math.min(1,-(x*dx+y*dy)/length)):0;
+  closest=Math.min(closest,Math.hypot(x+u*dx,y+u*dy));
+  x=nextX;y=nextY;
+ }
+ return closest;
+}
+function partnerGoal(partner,goal,leader,leadGoal){
+ // 補位的終點要留出接球空間；有前後距離時仍可補中路。
+ const depth=Math.abs(goal.y-leadGoal.y);
+ if(Math.hypot(goal.x-leadGoal.x,depth)<PAIR_SPACE){
+  const width=Math.sqrt(PAIR_SPACE*PAIR_SPACE-depth*depth);
+  const side=Math.sign(goal.x-leadGoal.x)||Math.sign(partner.x-leadGoal.x)||1;
+  let x=leadGoal.x+side*width;
+  if(x<5.85||x>16.15)x=leadGoal.x-side*width;
+  goal=teamPosition(partner.team,{x,y:goal.y});
+ }
+ const gap=Math.min(PAIR_SPACE,distance(partner,leader));
+ const enough=candidate=>runClearance(partner,candidate,leader,leadGoal)>=gap-.001
+  &&distance(candidate,leadGoal)>=PAIR_SPACE-.001;
+ if(enough(goal))return goal;
+ // 在原補位點附近找一條能直達的路。必要時守在原地，把球路讓給搭檔。
+ let best={x:partner.x,y:partner.y},bestCost=Infinity;
+ for(const center of [goal,partner]){
+  for(const radius of [0,1.2,2.4,3.6,4.8]){
+   for(let angle=0;angle<360;angle+=radius?30:360){
+    const point=teamPosition(partner.team,{x:center.x+radius*Math.cos(angle*RAD),y:center.y+radius*Math.sin(angle*RAD)});
+    const clearance=runClearance(partner,point,leader,leadGoal);
+    const shortage=Math.max(0,gap-clearance,PAIR_SPACE-distance(point,leadGoal));
+    const cost=1000*shortage+distance(point,goal)+.04*distance(partner,point);
+    if(cost<bestCost){best=point;bestCost=cost;}
+   }
+  }
+ }
+ return best;
+}
+function passedFrontAt(shot,front){
+ const goal=shot.goals[front.id],end=shot.reply.time;
+ const direction=front.team==='A'?1:-1;
+ const clearance=time=>direction*(shotPoint(shot,time).y-towards(front,goal,time).y)-HIT_REACH;
+ // 球到落點、球員到位前各自等速，用這兩個時刻分段找越過前排伸手範圍的時間。
+ const stops=[Math.min(end,shot.duration),Math.min(end,distance(front,goal)/RUN_SPEED),end].sort((a,b)=>a-b);
+ let previousTime=0,previousGap=clearance(0);
+ for(const time of stops){
+  const gap=clearance(time);
+  if(gap>=0&&previousGap<0)return previousTime+(time-previousTime)*(-previousGap)/(gap-previousGap);
+  previousTime=time;
+  previousGap=gap;
+ }
+ return null;
+}
+function planPartnerDefense(shot,partner,hitter,hitterGoal,receiving){
+ const {point,time}=shot.reply;
+ const [front,back]=[...receiving].sort((a,b)=>courtDepth(a)-courtDepth(b));
+ const fromBack=courtDepth(hitter)>SERVICE_DEPTH&&courtDepth(partner)<=SERVICE_DEPTH;
+ const hasFront=courtDepth(front)<=SERVICE_DEPTH&&courtDepth(back)-courtDepth(front)>BODY_RADIUS;
+ if(!fromBack||!hasFront)return coverOpenLane(point,partner,hitter,hitterGoal,time);
+ const passTime=passedFrontAt(shot,front);
+ const clearsFront=passTime!==null&&passTime+STEP_TIME<time;
+ if(!clearsFront&&shot.reply.playerId!==front.id)return coverOpenLane(point,partner,hitter,hitterGoal,time);
+
+ // 先在發球線前防截擊。兩段跑線都在出拍時排好，第二段從通過時能到的位置起跑。
+ const guardTime=clearsFront?passTime:time;
+ const frontContact=clearsFront?towards(front,shot.goals[front.id],guardTime):point;
+ const defenseDepth=Math.max(courtDepth(partner),SERVICE_DEPTH-HIT_REACH);
+ const defenseY=NET_Y+(partner.team==='A'?defenseDepth:-defenseDepth);
+ const firstGoal=coverOpenLane(frontContact,partner,hitter,hitterGoal,guardTime,defenseY);
+ if(!clearsFront)return firstGoal;
+ shot.frontGuard={playerId:partner.id,opponentId:front.id,goal:firstGoal,until:guardTime};
+ const partnerReady={...partner,...towards(partner,firstGoal,guardTime)};
+ const hitterReady={...hitter,...towards(hitter,hitterGoal,guardTime)};
+ return coverOpenLane(point,partnerReady,hitterReady,hitterGoal,time-guardTime);
+}
+function planRuns(shot,hitter,receiving,retreatDepth){
+ const incoming=sim.prediction;
+ const receiver=receiving.find(p=>p.id===incoming.playerId),helper=receiving.find(p=>p!==receiver);
+ const cover=shot.crossLob
+  ? partnerGoal(helper,shot.crossLob.coverGoal,receiver,incoming.goal)
+  : coverOpenLane(shot.from,helper,receiver,incoming.goal,incoming.time);
+ shot.goals={[receiver.id]:incoming.goal,[helper.id]:cover};
+
+ // 找兩條已定跑線中誰先有機會觸球。出球方在對手出手前就開始補位。
+ const reply=predictFirstReturn(shot,receiving)??incoming;
+ shot.reply=reply;
+ const partner=state.players.find(p=>p.team===hitter.team&&p.id!==hitter.id);
+ const y=guardY(hitter,reply.point,retreatDepth);
+ const fan=replyFan(hitter.team,reply.point,y);
+ const share=hitter.x<=partner.x?.25:.75;
+ const hitterGoal=coverAtAngle(hitter.team,reply.point,y,fan.left+(fan.right-fan.left)*share);
+ shot.goals[hitter.id]=hitterGoal;
+ shot.goals[partner.id]=planPartnerDefense(shot,partner,hitter,hitterGoal,receiving);
+}
+function segmentContact(ball0,ball1,p0,p1){
+ const x=ball0.x-p0.x,y=ball0.y-p0.y,dx=(ball1.x-ball0.x)-(p1.x-p0.x),dy=(ball1.y-ball0.y)-(p1.y-p0.y),c=x*x+y*y-HIT_REACH*HIT_REACH;if(c<=0)return 0;const a=dx*dx+dy*dy;if(a<1e-12)return null;const b=2*(x*dx+y*dy),disc=b*b-4*a*c;if(disc<0)return null;const t=(-b-Math.sqrt(disc))/(2*a);return t>=0&&t<=1?t:null;
+}
+function returnInStep(shot,receivers,prior,next,oldTime,newTime,ball0,ball1){
+ let first=null;
+ for(let i=0;i<receivers.length;i++){
+  const p=receivers[i],end=next[i];
+  let fraction=segmentContact(ball0,ball1,prior[i],end);
+  if(fraction===null)continue;
+  let time=oldTime+(newTime-oldTime)*fraction;
+  let point={x:ball0.x+(ball1.x-ball0.x)*fraction,y:ball0.y+(ball1.y-ball0.y)*fraction};
+  if(!eligibleContact(p.team,shot,time,point)){
+   if(!eligibleContact(p.team,shot,newTime,ball1)||distance(ball1,end)>HIT_REACH)continue;
+   fraction=1;time=newTime;point=ball1;
+  }
+  if(!first||fraction<first.fraction)first={playerId:p.id,fraction,time,point};
+ }
+ return first;
+}
+function predictFirstReturn(shot,pair){
+ const receivers=pair.filter(p=>canReturnShot(p,shot));
+ const arrival=Math.max(shot.duration,...receivers.map(p=>distance(p,shot.goals[p.id])/RUN_SPEED));
+ let prior=receivers.map(pointOf),ball0=shot.from,oldTime=0;
+ for(let i=1;i<=Math.ceil(arrival/STEP_TIME)+1;i++){
+  const newTime=i*STEP_TIME,ball1=shotPoint(shot,newTime);
+  const next=receivers.map(p=>towards(p,shot.goals[p.id],newTime));
+  const first=returnInStep(shot,receivers,prior,next,oldTime,newTime,ball0,ball1);
+  if(first)return first;
+  prior=next;ball0=ball1;oldTime=newTime;
+ }
+ return null;
+}
+function stepRally(dt){
+ const shot=sim.shot;if(!shot)return;sim.clock+=dt;
+ const receivers=state.players.filter(p=>canReturnShot(p,shot)),prior=receivers.map(pointOf);
+ const stage=shot.frontGuard;
+ const frontTime=stage?Math.max(0,Math.min(dt,stage.until-shot.elapsed)):0;
+ for(const p of state.players){
+  const early=p.id===stage?.playerId?frontTime:0;
+  if(early>0)Object.assign(p,towards(p,stage.goal,early));
+  if(early<dt)Object.assign(p,towards(p,shot.goals[p.id],dt-early));
+ }
+ const oldTime=shot.elapsed,newTime=oldTime+dt,ball0=shotPoint(shot,oldTime),ball1=shotPoint(shot,newTime);shot.elapsed=newTime;state.ball=ball1;sim.height=shotHeight(shot,newTime);
+ const first=returnInStep(shot,receivers,prior,receivers,oldTime,newTime,ball0,ball1);
+ if(first){state.ball={...first.point};sim.height=shotHeight(shot,first.time);launchShot(objectById(first.playerId));}
+ else if(newTime>=shot.duration&&!shot.waited){shot.waited=true;sim.landingWaits++;}
+}
+function advanceSimulation(seconds){
+ if(!sim.running)return;
+ sim.carry+=Math.max(0,seconds);
+ // 動畫跟接球預測共用固定時間步長，畫面更新速度不影響先碰球的人。
+ while(sim.carry+1e-8>=STEP_TIME){
+  stepRally(STEP_TIME);
+  sim.carry-=STEP_TIME;
+ }
+}
+function rallyFrame(timestamp){
+ sim.frame=0;if(!sim.running)return;const dt=sim.lastFrame===null?0:Math.min(.12,Math.max(0,(timestamp-sim.lastFrame)/1000))*state.speed;sim.lastFrame=timestamp;advanceSimulation(dt);render();sim.frame=requestAnimationFrame(rallyFrame);
+}
+function attentionFor(p){
+ const shot=sim.shot;
+ if(!shot)return state.ball;
+ if(p.team===shot.fromTeam){
+  const stage=shot.frontGuard;
+  if(stage?.playerId===p.id&&shot.elapsed<stage.until)return objectById(stage.opponentId);
+  return shot.reply.point;
+ }
+ if(p.id===sim.prediction?.playerId||p.id===shot.reply.playerId)return state.ball;
+ // 搭檔已經接手身後的來球，前排繼續盯著球路在網前的方向。
+ if(courtDepth(p)<=SERVICE_DEPTH||shot.crossLob){
+  return {x:state.ball.x,y:p.team==='A'?Math.min(NET_Y,state.ball.y):Math.max(NET_Y,state.ball.y)};
+ }
+ return state.ball;
+}
+function drawRally(){
+ syncRallyControls();$('landingPoints').setAttribute('visibility',state.grid?'visible':'hidden');for(const [key,node]of landingNodes)node.classList.toggle('is-target',!!sim.shot&&key===sim.shot.toTeam+'-'+sim.shot.target.index);
+ document.querySelectorAll('[data-opening]').forEach(input=>input.value=state.opening[input.dataset.opening]);
+ const shot=sim.shot;$('shotPath').setAttribute('d',shot?`M${shot.from.x},${shot.from.y}L${shot.target.x},${shot.target.y}`:'');
+ const point=shot?.reply.point;$('interceptMarker').setAttribute('d',point?`M${point.x},${point.y-.25}L${point.x+.25},${point.y}L${point.x},${point.y+.25}L${point.x-.25},${point.y}Z`:'');
+ const height=sim.height??0;
+ let scale=1+height*.065;
+ if(shot?.type==='lob'){
+  // 回擊前消去放大效果，讓球接到下一拍時維持接近的大小。
+  const flightTime=Math.min(shot.duration,shot.reply.time);
+  const progress=Math.min(1,shot.elapsed/flightTime);
+  const arc=Math.sin(Math.PI*progress);
+  scale=1+Math.min(height,MAX_STRIKE_HEIGHT)*.065+1.05*arc*arc;
+ }
+ $('ballVisual').setAttribute('transform',`scale(${scale})`);
+ $('ballGroundShadow').setAttribute('visibility',shot?'visible':'hidden');
+ $('ballGroundShadow').setAttribute('cx',state.ball.x);
+ $('ballGroundShadow').setAttribute('cy',state.ball.y+.15+height*.035);
+ for(const p of state.players){const g=playerNodes.get(p.id);g.classList.toggle('is-threat',p.id===shot?.reply.playerId);g.classList.toggle('is-hitter',p.id===shot?.hitterId);}
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch{}}
+function checkpoint(){lastTap=null;history.push(clone(state));if(history.length>60)history.shift();$('undoBtn').disabled=false;}
+function undo(){lastTap=null;if(!history.length)return;pauseSimulation(true);state=history.pop();activeObject=state.selected;$('undoBtn').disabled=!history.length;syncControls();render();save();}
+function select(id){lastTap=null;state.selected=id;activeObject=id;render();save();}
+function tapCourtPlayer(id,event){
+ activeObject=id;const time=Number.isFinite(event.timeStamp)?event.timeStamp:Date.now(),x=event.clientX??0,y=event.clientY??0;
+ if(lastTap&&lastTap.id===id&&time>=lastTap.time&&time-lastTap.time<=500&&Math.hypot(x-lastTap.x,y-lastTap.y)<=18)select(id);
+ else lastTap={id,time,x,y};
+}
+function notify(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,2500);}
+function setMode(value){lastTap=null;mode=value;$('moveMode').setAttribute('aria-pressed',value==='move');$('ballMode').setAttribute('aria-pressed',value==='ball');$('courtFrame').classList.toggle('placing',value==='ball');}
+function syncControls(){$('angleInput').value=state.angle;$('occlusionInput').checked=state.occlusion;$('lineInput').checked=state.line;syncRallyControls();}
+const normalized=a=>Math.atan2(Math.sin(a),Math.cos(a));
+function opponentTriangle(p){
+ const target=attentionFor(p),heading=Math.atan2(target.y-p.y,target.x-p.x),dx=Math.cos(heading),dy=Math.sin(heading),cx=p.x+dx*TRIANGLE_DEPTH,cy=p.y+dy*TRIANGLE_DEPTH;
+ return [{x:p.x,y:p.y},{x:cx-dy*TRIANGLE_HALF_WIDTH,y:cy+dx*TRIANGLE_HALF_WIDTH},{x:cx+dy*TRIANGLE_HALF_WIDTH,y:cy-dx*TRIANGLE_HALF_WIDTH}];
+}
+function polygonRayDistance(origin,dx,dy,max,vertices){
+ const cross=(ax,ay,bx,by)=>ax*by-ay*bx;let positive=false,negative=false;
+ for(let i=0;i<vertices.length;i++){const a=vertices[i],b=vertices[(i+1)%vertices.length],side=cross(b.x-a.x,b.y-a.y,origin.x-a.x,origin.y-a.y);if(side>1e-9)positive=true;if(side< -1e-9)negative=true;}
+ if(!(positive&&negative))return 0;
+ let nearest=max;
+ for(let i=0;i<vertices.length;i++){const a=vertices[i],b=vertices[(i+1)%vertices.length],ex=b.x-a.x,ey=b.y-a.y,den=cross(dx,dy,ex,ey);if(Math.abs(den)<1e-10)continue;const vx=a.x-origin.x,vy=a.y-origin.y,t=cross(vx,vy,ex,ey)/den,u=cross(vx,vy,dx,dy)/den;if(t>=-1e-9&&u>=-1e-9&&u<=1+1e-9)nearest=Math.min(nearest,Math.max(0,t));}
+ return nearest;
+}
+function rayDistance(origin,theta,max,blockers){
+ let nearest=max;const dx=Math.cos(theta),dy=Math.sin(theta);
+ for(const b of blockers){const radius=b.radius??BODY_RADIUS,vx=b.x-origin.x,vy=b.y-origin.y,along=vx*dx+vy*dy,dist2=vx*vx+vy*vy;
+  if(b.vertices)nearest=Math.min(nearest,polygonRayDistance(origin,dx,dy,max,b.vertices));
+  if(dist2<=radius*radius){nearest=0;continue;}
+  if(along<=0)continue;const cross2=Math.max(0,dist2-along*along);if(cross2>radius*radius)continue;
+  const t=along-Math.sqrt(radius*radius-cross2);if(t>=0&&t<nearest)nearest=t;
+ }return nearest;
+}
+const pt=(p,a,r)=>[p.x+Math.cos(a)*r,p.y+Math.sin(a)*r];
+const xy=a=>a.map(v=>v.toFixed(4)).join(',');
+function rangeBounds(p){
+ const targetY=p.team==='A'?4.615:28.385,below=p.y>targetY||(p.y===targetY&&p.team==='A');
+ return {left:0,right:22,top:below?targetY:0,bottom:below?33:targetY};
+}
+function rangeDistance(p,theta,bounds=rangeBounds(p)){
+ const dx=Math.cos(theta),dy=Math.sin(theta),limits=[];
+ if(dx>1e-10)limits.push((bounds.right-p.x)/dx);else if(dx< -1e-10)limits.push((bounds.left-p.x)/dx);
+ if(dy>1e-10)limits.push((bounds.bottom-p.y)/dy);else if(dy< -1e-10)limits.push((bounds.top-p.y)/dy);
+ return Math.max(0,Math.min(...limits));
+}
+function sectorPaths(p,heading,blockers){
+ const half=state.angle*RAD/2,start=heading-half,end=heading+half,angles=[],steps=Math.ceil(state.angle/.35),bounds=rangeBounds(p);
+ for(let i=0;i<=steps;i++)angles.push(start+(end-start)*i/steps);
+ for(const [x,y]of [[bounds.left,bounds.top],[bounds.right,bounds.top],[bounds.right,bounds.bottom],[bounds.left,bounds.bottom]]){const a0=heading+normalized(Math.atan2(y-p.y,x-p.x)-heading);for(const shift of [-2*Math.PI,0,2*Math.PI]){const a=a0+shift;if(a>=start&&a<=end)angles.push(a);}}
+ for(const b of blockers){const radius=b.radius??BODY_RADIUS,d=Math.hypot(b.x-p.x,b.y-p.y),candidates=(b.vertices??[]).map(v=>heading+normalized(Math.atan2(v.y-p.y,v.x-p.x)-heading));if(d>radius){const center=heading+normalized(Math.atan2(b.y-p.y,b.x-p.x)-heading),spread=Math.asin(radius/d);candidates.push(center-spread,center,center+spread);}
+  for(const a0 of candidates)for(const shift of [-2*Math.PI,0,2*Math.PI])for(const eps of [-.00001,0,.00001]){const a=a0+shift+eps;if(a>=start&&a<=end)angles.push(a);}
+ }angles.sort((a,b)=>a-b);
+ const full=angles.map(a=>pt(p,a,rangeDistance(p,a,bounds))),visible=angles.map(a=>pt(p,a,rayDistance(p,a,rangeDistance(p,a,bounds),blockers)));
+ const path=points=>'M'+xy([p.x,p.y])+'L'+points.map(xy).join('L')+'Z';
+ return {full:path(full),visible:path(visible)};
+}
+function render(){
+ const selected=state.players.find(p=>p.id===state.selected),attention=attentionFor(selected);const heading=Math.atan2(attention.y-selected.y,attention.x-selected.x);
+ const blockers=state.occlusion?state.players.filter(p=>p.id!==selected.id).map(p=>({...p,radius:BODY_RADIUS,...(p.team!==selected.team?{vertices:opponentTriangle(p)}:{})})):[];const paths=sectorPaths(selected,heading,blockers);
+ $('fullSector').setAttribute('d',paths.full);$('visibleSector').setAttribute('d',paths.visible);$('fullMaskPath').setAttribute('d',paths.full);$('visibleMaskPath').setAttribute('d',paths.visible);$('sectorEdge').setAttribute('d',paths.full);
+ $('ballLine').setAttribute('d',state.line?`M${selected.x},${selected.y}L${attention.x},${attention.y}`:'');
+ state.players.forEach(p=>{const g=playerNodes.get(p.id);g.setAttribute('transform',`translate(${p.x} ${p.y})`);g.classList.toggle('selected',p.id===state.selected);g.setAttribute('aria-pressed',p.id===state.selected);const target=attentionFor(p),angle=Math.atan2(target.y-p.y,target.x-p.x)/RAD+90,zone=g.querySelector('.opponent-zone');zone.setAttribute('visibility',state.occlusion&&p.team!==selected.team?'visible':'hidden');zone.setAttribute('transform',`rotate(${angle})`);g.querySelector('.body').setAttribute('transform',`rotate(${angle})`);});
+ $('ball').setAttribute('transform',`translate(${state.ball.x} ${state.ball.y})`);
+ document.querySelectorAll('[data-select]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.select===state.selected));
+ $('selectionLabel').classList.toggle('coral',selected.team==='B');$('selectionLabel').querySelector('.player-dot').textContent=selected.id;$('selectionLabel').querySelector('strong').textContent=selected.id+' 球員';
+ $('courtBadge').textContent=selected.id+' 擊球範圍';$('angleOutput').textContent=state.angle+'°';
+ drawRally();
+}
+function queueRender(){if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;render();});}
+function worldPoint(event){const ctm=svg.getScreenCTM();if(!ctm)return null;const p=new DOMPoint(event.clientX,event.clientY).matrixTransform(ctm.inverse());return {x:p.x,y:p.y};}
+function clampPoint(p){return {x:Math.max(.7,Math.min(21.3,p.x)),y:Math.max(.7,Math.min(32.3,p.y))};}
+function objectById(id){return id==='ball'?state.ball:state.players.find(p=>p.id===id);}
+svg.addEventListener('pointerdown',e=>{
+ if(e.button!==0||drag)return;const point=worldPoint(e);if(!point||point.x<0||point.x>22||point.y<0||point.y>33)return;
+ const player=e.target.closest('[data-player]'),ball=e.target.closest('#ball');
+ if(player||ball){const id=player?player.dataset.player:'ball';activeObject=id;if(ball)lastTap=null;const obj=objectById(id);drag={id,pointer:e.pointerId,start:point,offset:{x:obj.x-point.x,y:obj.y-point.y},changed:false,before:clone(state)};svg.setPointerCapture(e.pointerId);e.preventDefault();}
+ else{lastTap=null;if(mode==='ball'){checkpoint();manualEdit();state.ball=clampPoint(point);rememberPlacement('ball');activeObject='ball';render();save();e.preventDefault();}}
+});
+svg.addEventListener('pointermove',e=>{
+ if(!drag||e.pointerId!==drag.pointer)return;const p=worldPoint(e);if(!p)return;if(!drag.changed&&Math.hypot(p.x-drag.start.x,p.y-drag.start.y)<.08)return;
+ if(!drag.changed){lastTap=null;manualEdit();history.push(drag.before);if(history.length>60)history.shift();$('undoBtn').disabled=false;drag.changed=true;}
+ Object.assign(objectById(drag.id),clampPoint({x:p.x+drag.offset.x,y:p.y+drag.offset.y}));queueRender();
+});
+function finishDrag(e){
+ if(!drag||e.pointerId!==drag.pointer)return;
+ const finished=drag;drag=null;
+ if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);
+ if(finished.changed)rememberPlacement(finished.id);
+ else if(e.type==='pointerup'&&finished.id!=='ball')tapCourtPlayer(finished.id,e);
+ else lastTap=null;
+ render();save();
+}
+for(const event of ['pointerup','pointercancel','lostpointercapture'])svg.addEventListener(event,finishDrag);
+const ARROWS={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]};
+function nudge(e,id){
+ e.preventDefault();lastTap=null;activeObject=id;
+ if(!e.repeat)checkpoint();
+ manualEdit();
+ const [dx,dy]=ARROWS[e.key],obj=objectById(id),step=e.shiftKey?.8:.2;
+ Object.assign(obj,clampPoint({x:obj.x+dx*step,y:obj.y+dy*step}));
+ rememberPlacement(id);render();save();
+}
+svg.addEventListener('keydown',e=>{
+ const player=e.target.closest('[data-player]'),ball=e.target.closest('#ball');if(!player&&!ball)return;
+ if(e.key==='Enter'||e.key===' '){e.preventDefault();if(player)select(player.dataset.player);else activeObject='ball';return;}
+ if(Object.hasOwn(ARROWS,e.key))nudge(e,player?player.dataset.player:'ball');
+});
+$('moveMode').addEventListener('click',()=>setMode('move'));$('ballMode').addEventListener('click',()=>setMode('ball'));
+$('playBtn').addEventListener('click',()=>{if(sim.running){pauseSimulation();render();save();}else startSimulation();});
+$('newRallyBtn').addEventListener('click',()=>{pauseSimulation(true);startSimulation();save();});
+$('speedInput').addEventListener('input',()=>{state.speed=Number($('speedInput').value);syncRallyControls();});$('speedInput').addEventListener('change',save);
+$('gridInput').addEventListener('change',()=>{state.grid=$('gridInput').checked;render();save();});
+{let editing=false;$('angleInput').addEventListener('input',()=>{if(!editing){checkpoint();editing=true;}state.angle=Number($('angleInput').value);render();});$('angleInput').addEventListener('change',()=>{editing=false;save();});}
+for(const [id,key]of [['occlusionInput','occlusion'],['lineInput','line']])$(id).addEventListener('change',()=>{checkpoint();state[key]=$(id).checked;render();save();});
+document.querySelectorAll('[data-opening]').forEach(input=>input.addEventListener('change',()=>{
+ const team=input.dataset.opening,name=input.value;
+ if(!validFormation(name))return;
+ checkpoint();
+ if(name==='custom'&&!state.customStarts[team])rememberCustomTeam(team);
+ else state.opening[team]=name;
+ if(sim.initialized)notify('下次開球套用 '+team+' 隊站位');
+ else{
+  placeOpeningTeam(team);
+  if(team==='B')state.ball=openingBallPoint();
+ }
+ render();save();
+}));
+$('resetBtn').addEventListener('click',()=>{pauseSimulation(true);checkpoint();state=defaultState();activeObject='A1';setMode('move');syncControls();render();save();notify('已重設');});
+$('undoBtn').addEventListener('click',undo);
+$('helpBtn').addEventListener('click',()=>$('helpDialog').showModal());$('closeHelp').addEventListener('click',()=>$('helpDialog').close());$('helpDialog').addEventListener('click',e=>{if(e.target===$('helpDialog')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();}});
+async function fullscreen(){try{if(document.fullscreenElement)await document.exitFullscreen();else if($('courtFrame').requestFullscreen)await $('courtFrame').requestFullscreen();else notify('此瀏覽器不支援全螢幕。');}catch{notify('此瀏覽器目前無法開啟全螢幕。');}}
+$('fullscreenBtn').addEventListener('click',fullscreen);$('exitFullscreen').addEventListener('click',fullscreen);
+document.addEventListener('keydown',e=>{
+ const tag=e.target.tagName;
+ if(e.key==='Escape')setMode('move');
+ if($('helpDialog').open||e.defaultPrevented)return;
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!['INPUT','TEXTAREA'].includes(tag)){e.preventDefault();undo();return;}
+ if(Object.hasOwn(ARROWS,e.key)&&!['INPUT','TEXTAREA','SELECT'].includes(tag))nudge(e,activeObject);
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&sim.running){pauseSimulation();render();save();}});
+syncControls();render();
+})();
+</script>
+</body>
+</html>
